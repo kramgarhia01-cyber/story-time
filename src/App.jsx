@@ -1,0 +1,173 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+import ReactMarkdown from "react-markdown";
+import { ArrowLeft, ArrowRight, BookOpen, Bookmark, ChevronRight, LockKeyhole, LogOut, Plus, Save, Send, Settings2, UserRound, X } from "lucide-react";
+
+const SITE_NAME = "THE STORY ROOM";
+const AUTHOR_NAME = "An Independent Author";
+const NOVEL_TITLE = "The Weight of a Touch";
+const NOVEL_TAGLINE = "The storm passed. Something remained.";
+const NOVEL_DESCRIPTION = "Some lives change in an instant. Others change so quietly that nobody notices. Daniel's life seemed ordinary. But some things, once they enter your life, never truly leave.";
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+const demoChapters = [
+  { id: "demo-1", chapter_number: 1, title: "The Quiet House", content: "The first chapter will appear here once you publish it from the author dashboard.\\n\\nThis is preview content only. Connect Supabase to publish your real chapters.", status: "published", published_at: new Date().toISOString() }
+];
+
+function App() {
+  const [route, setRoute] = useState(window.location.hash || "#/");
+  const [chapters, setChapters] = useState([]);
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [fontSize, setFontSize] = useState(18);
+  const [draft, setDraft] = useState({ id: null, chapter_number: "", title: "", content: "", status: "draft" });
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const onHash = () => setRoute(window.location.hash || "#/");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) { setChapters(demoChapters); setLoading(false); return; }
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    loadChapters();
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function loadChapters() {
+    if (!supabase) return;
+    setLoading(true);
+    const { data, error } = await supabase.from("chapters").select("*").eq("status", "published").order("chapter_number");
+    if (error) setNotice(error.message);
+    else setChapters(data || []);
+    setLoading(false);
+  }
+
+  async function loadAdminChapters() {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("chapters").select("*").order("chapter_number");
+    if (error) setNotice(error.message);
+    else setChapters(data || []);
+  }
+
+  const chapterId = route.startsWith("#/read/") ? route.slice(7) : null;
+  const currentChapter = useMemo(() => chapters.find(c => String(c.id) === chapterId), [chapters, chapterId]);
+  const sorted = [...chapters].filter(c => c.status === "published").sort((a,b) => a.chapter_number - b.chapter_number);
+  const progressKey = "story-room-progress-v1";
+  const [lastRead, setLastRead] = useState(() => localStorage.getItem(progressKey) || "");
+
+  function go(path) { window.location.hash = path; window.scrollTo(0,0); }
+  function markRead(id) { localStorage.setItem(progressKey, id); setLastRead(id); }
+  function editChapter(c) { setDraft({ id: c.id, chapter_number: c.chapter_number, title: c.title, content: c.content, status: c.status }); window.scrollTo(0,0); }
+
+  async function signIn(e) {
+    e.preventDefault();
+    if (!supabase) return setNotice("Connect your Supabase project first. See SETUP.md.");
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setNotice(error ? error.message : "Signed in.");
+    if (!error) { await loadAdminChapters(); go("/admin"); }
+  }
+
+  async function saveChapter(e, publish = false) {
+    e?.preventDefault();
+    if (!supabase) return setNotice("Connect Supabase before publishing. See SETUP.md.");
+    setSaving(true);
+    const payload = {
+      chapter_number: Number(draft.chapter_number),
+      title: draft.title.trim(),
+      content: draft.content,
+      status: publish ? "published" : draft.status,
+      published_at: publish ? new Date().toISOString() : null
+    };
+    const query = draft.id
+      ? supabase.from("chapters").update(payload).eq("id", draft.id)
+      : supabase.from("chapters").insert(payload);
+    const { error } = await query;
+    setSaving(false);
+    if (error) setNotice(error.message);
+    else {
+      setNotice(publish ? "Chapter published." : "Draft saved.");
+      setDraft({ id: null, chapter_number: "", title: "", content: "", status: "draft" });
+      await loadAdminChapters();
+    }
+  }
+
+  async function deleteChapter(id) {
+    if (!confirm("Delete this chapter? This cannot be undone.")) return;
+    const { error } = await supabase.from("chapters").delete().eq("id", id);
+    setNotice(error ? error.message : "Chapter deleted.");
+    await loadAdminChapters();
+  }
+
+  async function signOut() { await supabase.auth.signOut(); go("/"); }
+
+  const isAdmin = route === "#/admin";
+  const isLogin = route === "#/login";
+  const isRead = route.startsWith("#/read/");
+  const isConfigured = !!supabase;
+
+  return <div className="app-shell">
+    <header className="topbar">
+      <button className="brand" onClick={() => go("/")}>{SITE_NAME}<span className="brand-dot">.</span></button>
+      <nav><button onClick={() => go("/")}>Home</button><button onClick={() => go("/novel")}>The Novel</button><button onClick={() => go("/novel#chapters")}>Chapters</button></nav>
+      <button className="admin-link" onClick={() => go(session ? "/admin" : "/login")}><LockKeyhole size={15}/><span>Author</span></button>
+    </header>
+
+    {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")}><X size={15}/></button></div>}
+    {!isConfigured && <div className="setup-banner">Preview mode · Connect Supabase to publish chapters and make them available to readers. <a href="SETUP.md">Setup guide</a></div>}
+
+    {isLogin && <main className="narrow page"><div className="eyebrow">PRIVATE AREA</div><h1>Author sign in</h1><p className="muted">Only the author account can manage chapters.</p><form className="panel form-stack" onSubmit={signIn}><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required /></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required /></label><button className="primary" type="submit">Sign in <ArrowRight size={16}/></button></form></main>}
+
+    {isAdmin && <main className="page admin-page">
+      <div className="page-heading"><div><div className="eyebrow">AUTHOR WORKSPACE</div><h1>Chapter manager</h1><p className="muted">Write, save privately, and publish when you're ready.</p></div>{session && <button className="ghost" onClick={signOut}><LogOut size={16}/> Sign out</button>}</div>
+      {!session ? <div className="panel"><p>Please sign in to manage your chapters.</p><button className="primary" onClick={()=>go("/login")}>Author sign in</button></div> :
+      <div className="admin-grid">
+        <form className="panel form-stack" onSubmit={e=>saveChapter(e,false)}>
+          <div className="panel-title"><Settings2 size={18}/><h2>{draft.id ? "Edit chapter" : "New chapter"}</h2></div>
+          <div className="two-fields"><label>Chapter number<input type="number" min="1" value={draft.chapter_number} onChange={e=>setDraft({...draft,chapter_number:e.target.value})} required /></label><label>Status<select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value})}><option value="draft">Draft</option><option value="published">Published</option></select></label></div>
+          <label>Chapter title<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})} placeholder="e.g. The Quiet House" required /></label>
+          <label>Chapter text<textarea className="chapter-editor" value={draft.content} onChange={e=>setDraft({...draft,content:e.target.value})} placeholder="Write or paste your chapter here..." required /></label>
+          <div className="button-row"><button className="secondary" type="submit" disabled={saving}><Save size={16}/> Save draft</button><button className="primary" type="button" disabled={saving} onClick={()=>saveChapter(null,true)}><Send size={16}/> Publish</button></div>
+          {draft.id && <button type="button" className="text-button" onClick={()=>setDraft({id:null,chapter_number:"",title:"",content:"",status:"draft"})}>Cancel editing</button>}
+        </form>
+        <section className="panel"><div className="panel-title"><BookOpen size={18}/><h2>All chapters</h2></div>{chapters.length === 0 ? <p className="muted">No chapters yet.</p> : chapters.map(c=><div className="manage-row" key={c.id}><div><strong>{String(c.chapter_number).padStart(2,"0")} · {c.title}</strong><small>{c.status}</small></div><div className="button-row"><button className="small-button" onClick={()=>editChapter(c)}>Edit</button><button className="small-button danger" onClick={()=>deleteChapter(c.id)}>Delete</button></div></div>)}</section>
+      </div>}
+    </main>}
+
+    {!isLogin && !isAdmin && !isRead && route !== "#/novel" && <main>
+      <section className="hero">
+        <div className="hero-copy"><div className="eyebrow">AN ORIGINAL STORY BY {AUTHOR_NAME.toUpperCase()}</div><h1>Some stories<br/><em>stay with you.</em></h1><p>{NOVEL_TAGLINE} Step into the world, meet its characters, and follow every new chapter.</p><div className="hero-actions"><button className="primary" onClick={()=>go("/novel")}>Explore the novel <ArrowRight size={17}/></button>{lastRead && <button className="secondary" onClick={()=>go("/read/"+lastRead)}>Continue reading <BookOpen size={16}/></button>}</div></div>
+        <div className="hero-art"><div className="art-glow"></div><div className="book-cover"><div className="cover-top">AN ORIGINAL NOVEL</div><div className="cover-title">{NOVEL_TITLE}</div><div className="cover-rule"></div><div className="cover-bottom">A STORY IN PROGRESS</div></div></div>
+        <div className="hero-grain"></div>
+      </section>
+      <section className="featured section-wrap"><div className="section-kicker">THE FEATURED NOVEL</div><div className="featured-row"><div><h2>{NOVEL_TITLE}</h2><p className="muted">{NOVEL_DESCRIPTION}</p><button className="text-link" onClick={()=>go("/novel")}>Discover the story <ChevronRight size={16}/></button></div><div className="feature-stat"><strong>{sorted.length}</strong><span>CHAPTERS PUBLISHED</span></div></div></section>
+      <section className="latest section-wrap"><div className="section-head"><div><div className="section-kicker">THE READING LIST</div><h2>Latest chapters</h2></div><button className="text-link" onClick={()=>go("/novel#chapters")}>All chapters <ArrowRight size={16}/></button></div>
+        {loading ? <p className="muted">Loading chapters…</p> : sorted.length === 0 ? <p className="muted">The first chapter is coming soon.</p> : sorted.slice(-3).reverse().map(c=><ChapterRow key={c.id} chapter={c} onClick={()=>go("/read/"+c.id)}/>)}
+      </section>
+    </main>}
+
+    {route === "#/novel" && <main className="page novel-page"><button className="back-link" onClick={()=>go("/")}><ArrowLeft size={15}/> Home</button><div className="novel-hero"><div className="mini-cover"><span>AN ORIGINAL NOVEL</span><strong>{NOVEL_TITLE}</strong><small>{AUTHOR_NAME}</small></div><div><div className="eyebrow">THE FEATURED NOVEL</div><h1>{NOVEL_TITLE}</h1><p className="muted">{NOVEL_DESCRIPTION}</p><div className="meta-line">{sorted.length} chapters <span>•</span> Ongoing <span>•</span> Read free</div><button className="primary" onClick={()=>sorted[0] && go("/read/"+sorted[0].id)}>Start reading <BookOpen size={16}/></button></div></div><section id="chapters" className="chapter-list"><div className="section-head"><div><div className="section-kicker">FOLLOW THE STORY</div><h2>Chapters</h2></div><span className="muted">{sorted.length} published</span></div>{sorted.length ? sorted.map(c=><ChapterRow key={c.id} chapter={c} onClick={()=>go("/read/"+c.id)}/>) : <p className="muted">No chapters have been published yet.</p>}</section></main>}
+
+    {isRead && <main className="reader-page">
+      {!currentChapter ? <div className="narrow page"><p className="muted">This chapter isn't available. It may not have been published yet.</p><button className="secondary" onClick={()=>go("/novel")}>Back to chapters</button></div> :
+      <><div className="reader-toolbar"><button className="back-link" onClick={()=>go("/novel")}><ArrowLeft size={15}/> Chapters</button><div className="font-controls"><span>A</span><button onClick={()=>setFontSize(Math.max(15,fontSize-1))}>−</button><button onClick={()=>setFontSize(Math.min(25,fontSize+1))}>+</button></div></div>
+      <article className="reading-column" onMouseUp={()=>markRead(currentChapter.id)}><div className="eyebrow">CHAPTER {String(currentChapter.chapter_number).padStart(2,"0")}</div><h1>{currentChapter.title}</h1><div className="reading-divider"></div><div className="prose" style={{fontSize:fontSize}}><ReactMarkdown>{currentChapter.content}</ReactMarkdown></div><div className="end-mark">✦</div><div className="reader-bottom"><span>END OF CHAPTER</span><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i+1]) {markRead(sorted[i+1].id);go("/read/"+sorted[i+1].id)} else go("/novel")}}>Next chapter <ArrowRight size={16}/></button></div></article></>}
+    </main>}
+
+    <footer className="footer"><div className="footer-brand">{SITE_NAME}<span className="brand-dot">.</span></div><span>One chapter at a time.</span><button onClick={()=>go("/login")} className="footer-admin">Author access</button></footer>
+  </div>;
+}
+
+function ChapterRow({chapter,onClick}) {
+  return <button className="chapter-row" onClick={onClick}><span className="chapter-number">{String(chapter.chapter_number).padStart(2,"0")}</span><span className="chapter-name"><strong>{chapter.title}</strong><small>Chapter {chapter.chapter_number}</small></span><ChevronRight size={18}/></button>;
+}
+
+export default App;
