@@ -59,3 +59,31 @@
 .progress-row-top>span{font:600 14px 'DM Sans',sans-serif;color:#c5a77b}
 .progress-track{height:6px;background:#ffffff16;border-radius:10px;overflow:hidden;margin-bottom:13px}
 .progress-fill{height:100%;background:#c5a77b;border-radius:10px;transition:width .2s ease}
+
+
+/* Reader experience controls and themes */
+.reader-controls{display:flex;align-items:center;gap:14px}
+.theme-toggle{border:1px solid #ffffff25;background:#ffffff08;color:#d8bd96;border-radius:4px;padding:7px 11px;font-size:11px}
+.reader-bottom .text-link{white-space:nowrap}
+.reader-page.theme-light{background:#f4efe6;color:#29251f;min-height:100vh}
+.theme-light .reader-toolbar{border-color:#29251f22}
+.theme-light .reader-toolbar .back-link{color:#625b51}
+.theme-light .font-controls{color:#625b51}
+.theme-light .font-controls button,.theme-light .theme-toggle{border-color:#29251f35;color:#554b3e;background:#ffffff80}
+.theme-light .reading-column h1{color:#29251f}
+.theme-light .prose{color:#40382f}
+.theme-light .prose h2,.theme-light .prose h3{color:#29251f}
+.theme-light .reader-bottom{border-color:#29251f30}
+.theme-light .reader-bottom>span{color:#81786d}
+.theme-light .reader-interactions{border-color:#29251f30}
+.theme-light .reader-interactions .muted{color:#766e63}
+.theme-light .like-button{color:#795b32;border-color:#9a784d88;background:#9a784d12}
+.theme-light .like-button.liked{background:#9a784d;color:#fff}
+.theme-light .comments-heading h2,.theme-light .comment-meta strong{color:#29251f}
+.theme-light .comment-form{background:#e9e1d5;border-color:#29251f22}
+.theme-light .comment-form label{color:#554b3e}
+.theme-light .comment-form input,.theme-light .comment-form textarea{background:#fbf8f2;border-color:#29251f30;color:#29251f}
+.theme-light .public-comment{border-color:#29251f20}
+.theme-light .public-comment p{color:#51483e}
+.theme-light .author-reply{background:#9a784d0b}
+@media(max-width:600px){.reader-controls{gap:8px}.reader-bottom{gap:10px;flex-wrap:wrap}.reader-bottom>span{order:3;width:100%;text-align:center}.reader-bottom .text-link{font-size:11px}}
