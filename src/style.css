@@ -87,3 +87,7 @@
 .theme-light .public-comment p{color:#51483e}
 .theme-light .author-reply{background:#9a784d0b}
 @media(max-width:600px){.reader-controls{gap:8px}.reader-bottom{gap:10px;flex-wrap:wrap}.reader-bottom>span{order:3;width:100%;text-align:center}.reader-bottom .text-link{font-size:11px}}
+
+
+/* Official novel cover artwork */
+.cover-image{display:block;object-fit:cover;aspect-ratio:2/3;border:1px solid #c5a77b66;box-shadow:22px 28px 65px #000b,0 0 35px #8c6c4b18;border-radius:2px}.hero-cover-image{position:relative;width:245px;height:367px;transform:rotate(2deg);z-index:1}.novel-cover-image{width:220px;height:330px;flex-shrink:0}.novel-hero{grid-template-columns:260px 1fr}.hero-art{isolation:isolate}@media(max-width:760px){.hero-cover-image{width:185px;height:278px}.novel-cover-image{width:180px;height:270px}}
