@@ -6,7 +6,7 @@ create table if not exists public.comments (
   chapter_id uuid not null references public.chapters(id) on delete cascade,
   author_name text not null check (char_length(trim(author_name)) between 1 and 40),
   body text not null check (char_length(trim(body)) between 1 and 2000),
-  status text not null default 'pending' check (status in ('pending','approved','hidden')),
+  status text not null default 'approved' check (status in ('pending','approved','hidden')),
   is_author_reply boolean not null default false,
   parent_id uuid references public.comments(id) on delete cascade,
   created_at timestamptz not null default now()
@@ -26,14 +26,16 @@ create policy "Readers can view approved comments"
   );
 
 drop policy if exists "Readers can submit pending comments" on public.comments;
-create policy "Readers can submit pending comments"
+drop policy if exists "Readers can submit public comments" on public.comments;
+create policy "Readers can submit public comments"
   on public.comments for insert
   with check (
-    status = 'pending'
+    status = 'approved'
     and is_author_reply = false
     and parent_id is null
     and char_length(trim(author_name)) between 1 and 40
     and char_length(trim(body)) between 1 and 2000
+    and exists (select 1 from public.chapters where chapters.id = comments.chapter_id and chapters.status = 'published')
   );
 
 drop policy if exists "Admin can update comments" on public.comments;

@@ -41,7 +41,7 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [readerComments, setReaderComments] = useState([]);
   const [adminComments, setAdminComments] = useState([]);
-  const [commentFilter, setCommentFilter] = useState("pending");
+  const [submittingComment, setSubmittingComment] = useState(false);
   const [commentName, setCommentName] = useState("");
   const [commentBody, setCommentBody] = useState("");
   const [likesCount, setLikesCount] = useState(0);
@@ -110,13 +110,20 @@ function App() {
 
   async function submitComment(e) {
     e.preventDefault();
-    if (!supabase || !currentChapter) return;
+    if (!supabase || !currentChapter || submittingComment) return;
     const name = commentName.trim();
     const body = commentBody.trim();
     if (!name || !body) return;
-    const { error } = await supabase.from("comments").insert({ chapter_id: currentChapter.id, author_name: name, body, status: "pending", is_author_reply: false, parent_id: null });
+    setSubmittingComment(true);
+    const id = currentChapter.id;
+    const { error } = await supabase.from("comments").insert({ chapter_id: id, author_name: name, body, status: "approved", is_author_reply: false, parent_id: null });
+    setSubmittingComment(false);
     if (error) setNotice(error.message);
-    else { setCommentBody(""); setNotice("Thanks! Your comment was submitted for review."); }
+    else {
+      setCommentBody("");
+      setNotice("Thanks! Your comment is now public.");
+      await loadReaderInteractions(id);
+    }
   }
 
   async function toggleLike() {
@@ -129,14 +136,8 @@ function App() {
     } else { setLiked(true); setLikesCount(n => n + 1); }
   }
 
-  async function updateCommentStatus(id, status) {
-    const { error } = await supabase.from("comments").update({ status }).eq("id", id);
-    setNotice(error ? error.message : "Comment updated.");
-    await loadAdminComments();
-  }
-
   async function removeComment(id) {
-    if (!confirm("Delete this comment permanently?")) return;
+    if (!confirm("Delete this comment and any replies permanently?")) return;
     const { error } = await supabase.from("comments").delete().eq("id", id);
     setNotice(error ? error.message : "Comment deleted.");
     await loadAdminComments();
@@ -279,21 +280,17 @@ function App() {
         <section className="panel"><div className="panel-title"><BookOpen size={18}/><h2>All chapters</h2></div>{chapters.length === 0 ? <p className="muted">No chapters yet.</p> : chapters.map(c=><div className="manage-row" key={c.id}><div><strong>{String(c.chapter_number).padStart(2,"0")} · {c.title}</strong><small>{c.status}</small></div><div className="button-row"><button className="small-button" onClick={()=>editChapter(c)}>Edit</button><button className="small-button danger" onClick={()=>deleteChapter(c.id)}>Delete</button></div></div>)}</section>
         <section className="panel admin-comments">
           <div className="admin-comments-heading">
-            <div className="panel-title"><UserRound size={18}/><h2>Comment approval</h2><span className="pending-count">{adminComments.filter(c=>c.status==="pending").length} pending</span></div>
-            <p className="muted">Review reader comments before they appear publicly.</p>
+            <div className="panel-title"><UserRound size={18}/><h2>Manage comments</h2><span className="pending-count">{adminComments.filter(c=>c.status==="approved"&&!c.is_author_reply).length} public</span></div>
+            <p className="muted">Reader comments appear immediately. Reply or delete them whenever you need to.</p>
           </div>
-          <div className="comment-tabs" role="tablist" aria-label="Comment status">
-            {["pending","approved","hidden"].map(status=><button type="button" role="tab" aria-selected={commentFilter===status} className={commentFilter===status ? "comment-tab active" : "comment-tab"} onClick={()=>setCommentFilter(status)} key={status}>{status[0].toUpperCase()+status.slice(1)} <span>{adminComments.filter(c=>c.status===status).length}</span></button>)}
-          </div>
-          {adminComments.filter(c=>c.status===commentFilter).length === 0 ? <p className="muted empty-comments">No {commentFilter} comments.</p> : adminComments.filter(c=>c.status===commentFilter).map(c => <div className="admin-comment" key={c.id}>
-            <div className="comment-meta"><strong>{c.author_name}{c.is_author_reply ? " · Author" : ""}</strong><span className={"comment-status status-"+c.status}>{c.status}</span><time>{new Date(c.created_at).toLocaleString()}</time></div>
+          {adminComments.length === 0 ? <p className="muted empty-comments">No comments yet.</p> : adminComments.map(c => <div className="admin-comment" key={c.id}>
+            <div className="comment-meta"><strong>{c.author_name}{c.is_author_reply ? " · Author" : ""}</strong><span className={"comment-status status-"+c.status}>{c.status==="approved" ? "Public" : "Not public"}</span><time>{new Date(c.created_at).toLocaleString()}</time></div>
+            <small className="muted">{chapters.find(ch=>ch.id===c.chapter_id)?.title || "Chapter"}</small>
             <p>{c.body}</p>
             <div className="button-row comment-actions">
-              {c.status !== "approved" && <button className="small-button" onClick={()=>updateCommentStatus(c.id,"approved")}>Approve</button>}
-              {c.status !== "hidden" && <button className="small-button" onClick={()=>updateCommentStatus(c.id,"hidden")}>Hide</button>}
               <button className="small-button danger" onClick={()=>removeComment(c.id)}>Delete</button>
             </div>
-            {!c.is_author_reply && <div className="reply-box"><textarea value={replyDrafts[c.id] || ""} onChange={e=>setReplyDrafts(old=>({...old,[c.id]:e.target.value}))} placeholder="Write an author reply..." rows="2"/><button className="secondary" onClick={()=>sendAuthorReply(c)}><Send size={14}/> Reply</button></div>}
+            {!c.is_author_reply && c.status==="approved" && <div className="reply-box"><textarea value={replyDrafts[c.id] || ""} onChange={e=>setReplyDrafts(old=>({...old,[c.id]:e.target.value}))} placeholder="Write an author reply..." rows="2"/><button className="secondary" onClick={()=>sendAuthorReply(c)}><Send size={14}/> Reply</button></div>}
           </div>)}
         </section>
       </div>}
@@ -323,9 +320,9 @@ function App() {
       <article className="reading-column"><div className="eyebrow">CHAPTER {String(currentChapter.chapter_number).padStart(2,"0")}</div><h1>{currentChapter.title}</h1><button className={bookmarkedIds.includes(currentChapter.id) ? "bookmark-button saved" : "bookmark-button"} onClick={() => toggleBookmark(currentChapter.id)}><Bookmark size={16} fill={bookmarkedIds.includes(currentChapter.id) ? "currentColor" : "none"}/>{bookmarkedIds.includes(currentChapter.id) ? "Bookmarked" : "Bookmark this chapter"}</button><div className="reading-divider"></div><div className="prose" style={{fontSize:fontSize}}><ReactMarkdown>{currentChapter.content}</ReactMarkdown></div><div className="end-mark">✦</div><div className="reader-bottom"><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i-1]) {markRead(sorted[i-1].id);go("/read/"+sorted[i-1].id)} else go("/novel")}}><ArrowLeft size={16}/> Previous chapter</button><span>END OF CHAPTER</span><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i+1]) {markRead(sorted[i+1].id);go("/read/"+sorted[i+1].id)} else go("/novel")}}>Next chapter <ArrowRight size={16}/></button></div>
       <section className="reader-interactions">
         <div className="like-row"><div><div className="section-kicker">ENJOYED THIS CHAPTER?</div><p className="muted">Leave a little appreciation for the story.</p></div><button className={liked ? "like-button liked" : "like-button"} onClick={toggleLike}><span>♥</span> {liked ? "Liked" : "Like"} · {likesCount}</button></div>
-        <div className="comments-heading"><div className="section-kicker">THE READING ROOM</div><h2>Comments <span>({readerComments.filter(c=>!c.is_author_reply).length})</span></h2><p className="muted">Share what you thought. No account needed. Comments appear after review.</p></div>
-        <form className="comment-form" onSubmit={submitComment}><label>Your name<input maxLength="40" value={commentName} onChange={e=>setCommentName(e.target.value)} placeholder="Display name" required/></label><label>Your comment<textarea maxLength="2000" rows="4" value={commentBody} onChange={e=>setCommentBody(e.target.value)} placeholder="What did you think of this chapter?" required/></label><button className="primary" type="submit"><Send size={15}/> Submit comment</button></form>
-        <div className="public-comments">{readerComments.length === 0 ? <p className="muted">No comments yet. Be the first to share your thoughts.</p> : readerComments.map(c=><div className={c.is_author_reply ? "public-comment author-reply" : "public-comment"} key={c.id}><div className="comment-meta"><strong>{c.author_name}</strong>{c.is_author_reply && <span className="author-label">AUTHOR</span>}<time>{new Date(c.created_at).toLocaleDateString()}</time></div><p>{c.body}</p></div>)}</div>
+        <div className="comments-heading"><div className="section-kicker">THE READING ROOM</div><h2>Comments <span>({readerComments.filter(c=>!c.is_author_reply).length})</span></h2><p className="muted">Share what you thought. No account needed. Comments appear immediately.</p></div>
+        <form className="comment-form" onSubmit={submitComment}><label>Your name<input maxLength="40" value={commentName} onChange={e=>setCommentName(e.target.value)} placeholder="Display name" required/></label><label>Your comment<textarea maxLength="2000" rows="4" value={commentBody} onChange={e=>setCommentBody(e.target.value)} placeholder="What did you think of this chapter?" required/></label><button className="primary" type="submit" disabled={submittingComment}><Send size={15}/> {submittingComment ? "Posting…" : "Post comment"}</button></form>
+        <div className="public-comments">{readerComments.filter(c=>!c.is_author_reply).length === 0 ? <p className="muted">No comments yet. Be the first to share your thoughts.</p> : readerComments.filter(c=>!c.is_author_reply).map(c=><React.Fragment key={c.id}><div className="public-comment"><div className="comment-meta"><strong>{c.author_name}</strong><time>{new Date(c.created_at).toLocaleDateString()}</time></div><p>{c.body}</p></div>{readerComments.filter(reply=>reply.is_author_reply&&reply.parent_id===c.id).map(reply=><div className="public-comment author-reply" key={reply.id}><div className="comment-meta"><strong>{reply.author_name}</strong><span className="author-label">AUTHOR</span><time>{new Date(reply.created_at).toLocaleDateString()}</time></div><p>{reply.body}</p></div>)}</React.Fragment>)}</div>
       </section></article></>}
     </main>}
 
