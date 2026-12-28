@@ -27,6 +27,18 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
+  const [readerComments, setReaderComments] = useState([]);
+  const [adminComments, setAdminComments] = useState([]);
+  const [commentName, setCommentName] = useState("");
+  const [commentBody, setCommentBody] = useState("");
+  const [likesCount, setLikesCount] = useState(0);
+  const [liked, setLiked] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [visitorKey] = useState(() => {
+    let key = localStorage.getItem("story-room-visitor-v1");
+    if (!key) { key = crypto.randomUUID(); localStorage.setItem("story-room-visitor-v1", key); }
+    return key;
+  });
 
   useEffect(() => {
     const onHash = () => setRoute(window.location.hash || "#/");
@@ -56,9 +68,77 @@ function App() {
     const { data, error } = await supabase.from("chapters").select("*").order("chapter_number");
     if (error) setNotice(error.message);
     else setChapters(data || []);
+    await loadAdminComments();
   }
 
   const chapterId = route.startsWith("#/read/") ? route.slice(7) : null;
+  useEffect(() => {
+    if (currentChapter?.id && supabase) loadReaderInteractions(currentChapter.id);
+  }, [currentChapter?.id]);
+
+  async function loadReaderInteractions(id) {
+    const [{ data: comments, error: commentsError }, { data: likes, error: likesError }] = await Promise.all([
+      supabase.from("comments").select("*").eq("chapter_id", id).eq("status", "approved").order("created_at"),
+      supabase.from("chapter_likes").select("visitor_key").eq("chapter_id", id)
+    ]);
+    if (commentsError) setNotice(commentsError.message);
+    else setReaderComments(comments || []);
+    if (likesError) setNotice(likesError.message);
+    else {
+      setLikesCount(likes?.length || 0);
+      setLiked((likes || []).some(x => x.visitor_key === visitorKey));
+    }
+  }
+
+  async function loadAdminComments() {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("comments").select("*").order("created_at", { ascending: false });
+    if (error) setNotice(error.message);
+    else setAdminComments(data || []);
+  }
+
+  async function submitComment(e) {
+    e.preventDefault();
+    if (!supabase || !currentChapter) return;
+    const name = commentName.trim();
+    const body = commentBody.trim();
+    if (!name || !body) return;
+    const { error } = await supabase.from("comments").insert({ chapter_id: currentChapter.id, author_name: name, body, status: "pending", is_author_reply: false, parent_id: null });
+    if (error) setNotice(error.message);
+    else { setCommentBody(""); setNotice("Thanks! Your comment was submitted for review."); }
+  }
+
+  async function toggleLike() {
+    if (!supabase || !currentChapter) return;
+    if (liked) { setNotice("You've already liked this chapter on this browser."); return; }
+    const { error } = await supabase.from("chapter_likes").insert({ chapter_id: currentChapter.id, visitor_key: visitorKey });
+    if (error) {
+      if (error.code === "23505") setLiked(true);
+      else setNotice(error.message);
+    } else { setLiked(true); setLikesCount(n => n + 1); }
+  }
+
+  async function updateCommentStatus(id, status) {
+    const { error } = await supabase.from("comments").update({ status }).eq("id", id);
+    setNotice(error ? error.message : "Comment updated.");
+    await loadAdminComments();
+  }
+
+  async function removeComment(id) {
+    if (!confirm("Delete this comment permanently?")) return;
+    const { error } = await supabase.from("comments").delete().eq("id", id);
+    setNotice(error ? error.message : "Comment deleted.");
+    await loadAdminComments();
+  }
+
+  async function sendAuthorReply(parent) {
+    const body = (replyDrafts[parent.id] || "").trim();
+    if (!body) return;
+    const { error } = await supabase.from("comments").insert({ chapter_id: parent.chapter_id, author_name: "Author", body, status: "approved", is_author_reply: true, parent_id: parent.id });
+    if (error) setNotice(error.message);
+    else { setReplyDrafts(old => ({ ...old, [parent.id]: "" })); setNotice("Author reply posted."); await loadAdminComments(); }
+  }
+
   const currentChapter = useMemo(() => chapters.find(c => String(c.id) === chapterId), [chapters, chapterId]);
   const sorted = [...chapters].filter(c => c.status === "published").sort((a,b) => a.chapter_number - b.chapter_number);
   const progressKey = "story-room-progress-v1";
@@ -73,7 +153,7 @@ function App() {
     if (!supabase) return setNotice("Connect your Supabase project first. See SETUP.md.");
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setNotice(error ? error.message : "Signed in.");
-    if (!error) { await loadAdminChapters(); go("/admin"); }
+    if (!error) { await loadAdminChapters(); await loadAdminComments(); go("/admin"); }
   }
 
   async function saveChapter(e, publish = false) {
@@ -159,7 +239,13 @@ function App() {
     {isRead && <main className="reader-page">
       {!currentChapter ? <div className="narrow page"><p className="muted">This chapter isn't available. It may not have been published yet.</p><button className="secondary" onClick={()=>go("/novel")}>Back to chapters</button></div> :
       <><div className="reader-toolbar"><button className="back-link" onClick={()=>go("/novel")}><ArrowLeft size={15}/> Chapters</button><div className="font-controls"><span>A</span><button onClick={()=>setFontSize(Math.max(15,fontSize-1))}>−</button><button onClick={()=>setFontSize(Math.min(25,fontSize+1))}>+</button></div></div>
-      <article className="reading-column" onMouseUp={()=>markRead(currentChapter.id)}><div className="eyebrow">CHAPTER {String(currentChapter.chapter_number).padStart(2,"0")}</div><h1>{currentChapter.title}</h1><div className="reading-divider"></div><div className="prose" style={{fontSize:fontSize}}><ReactMarkdown>{currentChapter.content}</ReactMarkdown></div><div className="end-mark">✦</div><div className="reader-bottom"><span>END OF CHAPTER</span><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i+1]) {markRead(sorted[i+1].id);go("/read/"+sorted[i+1].id)} else go("/novel")}}>Next chapter <ArrowRight size={16}/></button></div></article></>}
+      <article className="reading-column" onMouseUp={()=>markRead(currentChapter.id)}><div className="eyebrow">CHAPTER {String(currentChapter.chapter_number).padStart(2,"0")}</div><h1>{currentChapter.title}</h1><div className="reading-divider"></div><div className="prose" style={{fontSize:fontSize}}><ReactMarkdown>{currentChapter.content}</ReactMarkdown></div><div className="end-mark">✦</div><div className="reader-bottom"><span>END OF CHAPTER</span><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i+1]) {markRead(sorted[i+1].id);go("/read/"+sorted[i+1].id)} else go("/novel")}}>Next chapter <ArrowRight size={16}/></button></div>
+      <section className="reader-interactions">
+        <div className="like-row"><div><div className="section-kicker">ENJOYED THIS CHAPTER?</div><p className="muted">Leave a little appreciation for the story.</p></div><button className={liked ? "like-button liked" : "like-button"} onClick={toggleLike}><span>♥</span> {liked ? "Liked" : "Like"} · {likesCount}</button></div>
+        <div className="comments-heading"><div className="section-kicker">THE READING ROOM</div><h2>Comments <span>({readerComments.filter(c=>!c.is_author_reply).length})</span></h2><p className="muted">Share what you thought. No account needed. Comments appear after review.</p></div>
+        <form className="comment-form" onSubmit={submitComment}><label>Your name<input maxLength="40" value={commentName} onChange={e=>setCommentName(e.target.value)} placeholder="Display name" required/></label><label>Your comment<textarea maxLength="2000" rows="4" value={commentBody} onChange={e=>setCommentBody(e.target.value)} placeholder="What did you think of this chapter?" required/></label><button className="primary" type="submit"><Send size={15}/> Submit comment</button></form>
+        <div className="public-comments">{readerComments.length === 0 ? <p className="muted">No comments yet. Be the first to share your thoughts.</p> : readerComments.map(c=><div className={c.is_author_reply ? "public-comment author-reply" : "public-comment"} key={c.id}><div className="comment-meta"><strong>{c.author_name}</strong>{c.is_author_reply && <span className="author-label">AUTHOR</span>}<time>{new Date(c.created_at).toLocaleDateString()}</time></div><p>{c.body}</p></div>)}</div>
+      </section></article></>}
     </main>}
 
     <footer className="footer"><div className="footer-brand">{SITE_NAME}<span className="brand-dot">.</span></div><span>One chapter at a time.</span><button onClick={()=>go("/login")} className="footer-admin">Author access</button></footer>
