@@ -33,3 +33,14 @@
 .reply-box textarea{flex:1;min-height:58px}
 .reply-box .secondary{padding:10px 12px;white-space:nowrap}
 @media(max-width:600px){.like-row{align-items:flex-start;flex-direction:column}.reply-box{flex-direction:column}.reply-box .secondary{align-self:flex-start}.admin-comments{grid-column:auto}}
+
+/* Author comment approval tabs */
+.admin-comments-heading .panel-title{margin-bottom:8px;flex-wrap:wrap}
+.admin-comments-heading>.muted{font-size:12px;margin:0 0 18px}
+.pending-count{margin-left:auto;font:600 10px 'DM Sans',sans-serif;letter-spacing:.08em;color:#171411;background:#c5a77b;padding:6px 9px;border-radius:20px}
+.comment-tabs{display:flex;gap:8px;border-bottom:1px solid #ffffff18;padding-bottom:12px;margin-bottom:5px;flex-wrap:wrap}
+.comment-tab{background:transparent;border:1px solid #ffffff22;color:#aaa;padding:8px 12px;border-radius:4px;font-size:11px}
+.comment-tab span{margin-left:5px;color:#c5a77b}
+.comment-tab.active{background:#c5a77b;color:#171411;border-color:#c5a77b}
+.comment-tab.active span{color:#171411}
+.empty-comments{padding:20px 0;margin:0}
