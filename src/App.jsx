@@ -283,7 +283,7 @@ function App() {
       </div>}
     </main>}
 
-    {!isLogin && !isAdmin && !isRead && route !== "#/novel" && <main>
+    {!isLogin && !isAdmin && !isRead && route !== "#/novel" && route !== "#/bookmarks" && route !== "#/progress" && <main>
       <section className="hero">
         <div className="hero-copy"><div className="eyebrow">AN ORIGINAL STORY BY {AUTHOR_NAME.toUpperCase()}</div><h1>Some stories<br/><em>stay with you.</em></h1><p>{NOVEL_TAGLINE} Step into the world, meet its characters, and follow every new chapter.</p><div className="hero-actions"><button className="primary" onClick={()=>go("/novel")}>Explore the novel <ArrowRight size={17}/></button>{lastRead && <button className="secondary" onClick={()=>go("/read/"+lastRead)}>Continue reading <BookOpen size={16}/></button>}</div></div>
         <div className="hero-art"><div className="art-glow"></div><div className="book-cover"><div className="cover-top">AN ORIGINAL NOVEL</div><div className="cover-title">{NOVEL_TITLE}</div><div className="cover-rule"></div><div className="cover-bottom">A STORY IN PROGRESS</div></div></div>
