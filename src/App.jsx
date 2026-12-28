@@ -40,6 +40,9 @@ function App() {
     return key;
   });
 
+  const chapterId = route.startsWith("#/read/") ? route.slice(7) : null;
+  const currentChapter = useMemo(() => chapters.find(c => String(c.id) === chapterId), [chapters, chapterId]);
+
   useEffect(() => {
     const onHash = () => setRoute(window.location.hash || "#/");
     window.addEventListener("hashchange", onHash);
@@ -71,7 +74,6 @@ function App() {
     await loadAdminComments();
   }
 
-  const chapterId = route.startsWith("#/read/") ? route.slice(7) : null;
   async function loadReaderInteractions(id) {
     const [{ data: comments, error: commentsError }, { data: likes, error: likesError }] = await Promise.all([
       supabase.from("comments").select("*").eq("chapter_id", id).eq("status", "approved").order("created_at"),
@@ -135,7 +137,6 @@ function App() {
     else { setReplyDrafts(old => ({ ...old, [parent.id]: "" })); setNotice("Author reply posted."); await loadAdminComments(); }
   }
 
-  const currentChapter = useMemo(() => chapters.find(c => String(c.id) === chapterId), [chapters, chapterId]);
 
   useEffect(() => {
     if (currentChapter?.id && supabase) loadReaderInteractions(currentChapter.id);
