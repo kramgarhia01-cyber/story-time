@@ -29,6 +29,7 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [readerComments, setReaderComments] = useState([]);
   const [adminComments, setAdminComments] = useState([]);
+  const [commentFilter, setCommentFilter] = useState("pending");
   const [commentName, setCommentName] = useState("");
   const [commentBody, setCommentBody] = useState("");
   const [likesCount, setLikesCount] = useState(0);
@@ -220,9 +221,16 @@ function App() {
           {draft.id && <button type="button" className="text-button" onClick={()=>setDraft({id:null,chapter_number:"",title:"",content:"",status:"draft"})}>Cancel editing</button>}
         </form>
         <section className="panel"><div className="panel-title"><BookOpen size={18}/><h2>All chapters</h2></div>{chapters.length === 0 ? <p className="muted">No chapters yet.</p> : chapters.map(c=><div className="manage-row" key={c.id}><div><strong>{String(c.chapter_number).padStart(2,"0")} · {c.title}</strong><small>{c.status}</small></div><div className="button-row"><button className="small-button" onClick={()=>editChapter(c)}>Edit</button><button className="small-button danger" onClick={()=>deleteChapter(c.id)}>Delete</button></div></div>)}</section>
-        <section className="panel admin-comments"><div className="panel-title"><UserRound size={18}/><h2>Reader comments</h2></div>
-          {adminComments.length === 0 ? <p className="muted">No comments yet.</p> : adminComments.map(c => <div className="admin-comment" key={c.id}>
-            <div className="comment-meta"><strong>{c.author_name}{c.is_author_reply ? " · Author" : ""}</strong><span className={"comment-status status-"+c.status}>{c.status}</span></div>
+        <section className="panel admin-comments">
+          <div className="admin-comments-heading">
+            <div className="panel-title"><UserRound size={18}/><h2>Comment approval</h2><span className="pending-count">{adminComments.filter(c=>c.status==="pending").length} pending</span></div>
+            <p className="muted">Review reader comments before they appear publicly.</p>
+          </div>
+          <div className="comment-tabs" role="tablist" aria-label="Comment status">
+            {["pending","approved","hidden"].map(status=><button type="button" role="tab" aria-selected={commentFilter===status} className={commentFilter===status ? "comment-tab active" : "comment-tab"} onClick={()=>setCommentFilter(status)} key={status}>{status[0].toUpperCase()+status.slice(1)} <span>{adminComments.filter(c=>c.status===status).length}</span></button>)}
+          </div>
+          {adminComments.filter(c=>c.status===commentFilter).length === 0 ? <p className="muted empty-comments">No {commentFilter} comments.</p> : adminComments.filter(c=>c.status===commentFilter).map(c => <div className="admin-comment" key={c.id}>
+            <div className="comment-meta"><strong>{c.author_name}{c.is_author_reply ? " · Author" : ""}</strong><span className={"comment-status status-"+c.status}>{c.status}</span><time>{new Date(c.created_at).toLocaleString()}</time></div>
             <p>{c.body}</p>
             <div className="button-row comment-actions">
               {c.status !== "approved" && <button className="small-button" onClick={()=>updateCommentStatus(c.id,"approved")}>Approve</button>}
