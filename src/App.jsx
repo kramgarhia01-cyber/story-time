@@ -155,6 +155,21 @@ function App() {
 
   useEffect(() => {
     if (!currentChapter?.id) return;
+    const savedPercent = Number(progressByChapter[currentChapter.id] || 0);
+    if (savedPercent <= 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      const prose = document.querySelector(".prose");
+      if (!prose) return;
+      const top = window.scrollY + prose.getBoundingClientRect().top;
+      const scrollable = Math.max(0, prose.offsetHeight - window.innerHeight * 0.65);
+      const target = top + (savedPercent / 100) * scrollable - window.innerHeight * 0.35;
+      window.scrollTo(0, Math.max(0, target));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [currentChapter?.id]);
+
+  useEffect(() => {
+    if (!currentChapter?.id) return;
     const updateProgress = () => {
       const prose = document.querySelector(".prose");
       if (!prose) return;
@@ -164,7 +179,6 @@ function App() {
       const percent = ((window.scrollY - top + window.innerHeight * 0.35) / height) * 100;
       saveReadingProgress(currentChapter.id, percent);
     };
-    updateProgress();
     window.addEventListener("scroll", updateProgress, { passive: true });
     return () => window.removeEventListener("scroll", updateProgress);
   }, [currentChapter?.id]);
