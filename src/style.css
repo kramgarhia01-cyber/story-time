@@ -44,3 +44,8 @@
 .comment-tab.active{background:#c5a77b;color:#171411;border-color:#c5a77b}
 .comment-tab.active span{color:#171411}
 .empty-comments{padding:20px 0;margin:0}
+
+
+/* Reader bookmarks */
+.bookmark-button{display:inline-flex;align-items:center;gap:9px;background:#c5a77b12;border:1px solid #c5a77b66;color:#d8bd96;border-radius:4px;padding:10px 13px;font-size:12px;margin:-12px 0 28px}.bookmark-button:hover,.bookmark-button.saved{background:#c5a77b;color:#171411}.bookmark-row{display:flex;align-items:center;gap:12px;border-bottom:1px solid #ffffff17}.bookmark-row .chapter-row{flex:1;border-bottom:0}.bookmark-row>.small-button{flex-shrink:0}
+@media(max-width:600px){.topbar nav{gap:8px}.topbar nav button{font-size:10px}.bookmark-row{align-items:flex-start}.bookmark-row>.small-button{margin-top:18px}}
