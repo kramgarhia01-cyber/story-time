@@ -72,10 +72,6 @@ function App() {
   }
 
   const chapterId = route.startsWith("#/read/") ? route.slice(7) : null;
-  useEffect(() => {
-    if (currentChapter?.id && supabase) loadReaderInteractions(currentChapter.id);
-  }, [currentChapter?.id]);
-
   async function loadReaderInteractions(id) {
     const [{ data: comments, error: commentsError }, { data: likes, error: likesError }] = await Promise.all([
       supabase.from("comments").select("*").eq("chapter_id", id).eq("status", "approved").order("created_at"),
@@ -140,6 +136,10 @@ function App() {
   }
 
   const currentChapter = useMemo(() => chapters.find(c => String(c.id) === chapterId), [chapters, chapterId]);
+
+  useEffect(() => {
+    if (currentChapter?.id && supabase) loadReaderInteractions(currentChapter.id);
+  }, [currentChapter?.id]);
   const sorted = [...chapters].filter(c => c.status === "published").sort((a,b) => a.chapter_number - b.chapter_number);
   const progressKey = "story-room-progress-v1";
   const [lastRead, setLastRead] = useState(() => localStorage.getItem(progressKey) || "");
@@ -219,6 +219,18 @@ function App() {
           {draft.id && <button type="button" className="text-button" onClick={()=>setDraft({id:null,chapter_number:"",title:"",content:"",status:"draft"})}>Cancel editing</button>}
         </form>
         <section className="panel"><div className="panel-title"><BookOpen size={18}/><h2>All chapters</h2></div>{chapters.length === 0 ? <p className="muted">No chapters yet.</p> : chapters.map(c=><div className="manage-row" key={c.id}><div><strong>{String(c.chapter_number).padStart(2,"0")} · {c.title}</strong><small>{c.status}</small></div><div className="button-row"><button className="small-button" onClick={()=>editChapter(c)}>Edit</button><button className="small-button danger" onClick={()=>deleteChapter(c.id)}>Delete</button></div></div>)}</section>
+        <section className="panel admin-comments"><div className="panel-title"><UserRound size={18}/><h2>Reader comments</h2></div>
+          {adminComments.length === 0 ? <p className="muted">No comments yet.</p> : adminComments.map(c => <div className="admin-comment" key={c.id}>
+            <div className="comment-meta"><strong>{c.author_name}{c.is_author_reply ? " · Author" : ""}</strong><span className={"comment-status status-"+c.status}>{c.status}</span></div>
+            <p>{c.body}</p>
+            <div className="button-row comment-actions">
+              {c.status !== "approved" && <button className="small-button" onClick={()=>updateCommentStatus(c.id,"approved")}>Approve</button>}
+              {c.status !== "hidden" && <button className="small-button" onClick={()=>updateCommentStatus(c.id,"hidden")}>Hide</button>}
+              <button className="small-button danger" onClick={()=>removeComment(c.id)}>Delete</button>
+            </div>
+            {!c.is_author_reply && <div className="reply-box"><textarea value={replyDrafts[c.id] || ""} onChange={e=>setReplyDrafts(old=>({...old,[c.id]:e.target.value}))} placeholder="Write an author reply..." rows="2"/><button className="secondary" onClick={()=>sendAuthorReply(c)}><Send size={14}/> Reply</button></div>}
+          </div>)}
+        </section>
       </div>}
     </main>}
 
