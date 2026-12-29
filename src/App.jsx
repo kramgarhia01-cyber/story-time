@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
+import { ReaderAnalytics } from "./ReaderAnalytics";
 import ReactMarkdown from "react-markdown";
 import { ArrowLeft, ArrowRight, BookOpen, Bookmark, ChevronRight, LockKeyhole, LogOut, Plus, Save, Send, Settings2, UserRound, X } from "lucide-react";
 
@@ -55,6 +56,7 @@ function App() {
   const [route, setRoute] = useState(window.location.hash || "#/");
   const [chapters, setChapters] = useState([]);
   const [session, setSession] = useState(null);
+  const [authReady,setAuthReady]=useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState("");
@@ -95,11 +97,34 @@ function App() {
 
   useEffect(() => {
     if (!supabase) { setChapters(demoChapters); setLoading(false); return; }
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    supabase.auth.getSession().then(({ data }) => {setSession(data.session);setAuthReady(true);});
     const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     loadChapters();
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!supabase || !authReady || session || !visitorKey || route.startsWith("#/admin") || route.startsWith("#/login")) return;
+    const send = (chapter,progress) => {supabase.rpc("record_reader_activity",{p_visitor:visitorKey,p_chapter:chapter,p_progress:progress}).then(()=>{},()=>{});};
+    send(null,0);
+    if (!currentChapter || currentChapter.status !== "published") return;
+    send(currentChapter.id,0);
+    let active=0, max=0;
+    const tick=()=>{
+      if(document.visibilityState!=="visible" || !document.hasFocus()) return;
+      const prose=document.querySelector(".prose");
+      if(!prose)return;
+      active+=5;
+      const bounds=prose.getBoundingClientRect();
+      max=Math.max(max,Math.min(100,Math.max(0,Math.round((window.innerHeight-bounds.top)/Math.max(1,bounds.height)*100))));
+      const words=(currentChapter.content||"").trim().split(/\s+/).length;
+      const minimum=Math.max(15,words/350*60);
+      const qualified=Math.min(max,Math.floor(active/minimum*100));
+      send(currentChapter.id,qualified);
+    };
+    const timer=window.setInterval(tick,5000);
+    return ()=>window.clearInterval(timer);
+  },[authReady,session,visitorKey,route,currentChapter?.id]);
 
   async function loadChapters() {
     if (!supabase) return;
@@ -328,6 +353,7 @@ function App() {
       <div className="page-heading"><div><div className="eyebrow">AUTHOR WORKSPACE</div><h1>Chapter manager</h1><p className="muted">Write, save privately, and publish when you're ready.</p></div>{session && <button className="ghost" onClick={signOut}><LogOut size={16}/> Sign out</button>}</div>
       {!session ? <div className="panel"><p>Please sign in to manage your chapters.</p><button className="primary" onClick={()=>go("/login")}>Author sign in</button></div> :
       <div className="admin-grid">
+        {supabase && session?.user?.app_metadata?.role === "admin" && <ReaderAnalytics supabase={supabase} chapters={chapters}/> }
         <form className="panel form-stack" onSubmit={e=>saveChapter(e,false)}>
           <div className="panel-title"><Settings2 size={18}/><h2>{draft.id ? "Edit chapter" : "New chapter"}</h2></div>
           <div className="two-fields"><label>Chapter number<input type="number" min="1" value={draft.chapter_number} onChange={e=>setDraft({...draft,chapter_number:e.target.value})} required /></label><label>Status<select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value})}><option value="draft">Draft</option><option value="published">Published</option></select></label></div>
