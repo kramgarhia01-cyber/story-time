@@ -13,6 +13,40 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
+// Embedded browsers may deny reads or allow reads but reject writes.
+const temporaryValues = new Map();
+const readerStorage = {
+  getItem(key) {
+    if (temporaryValues.has(key)) return temporaryValues.get(key);
+    try { return window.localStorage.getItem(key); }
+    catch { return null; }
+  },
+  setItem(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+      temporaryValues.delete(key);
+    } catch {
+      temporaryValues.set(key, String(value));
+    }
+  }
+};
+
+function visitorId() {
+  const key = "story-room-visitor-v1";
+  const saved = readerStorage.getItem(key);
+  if (saved) return saved;
+  const crypto = window.crypto;
+  if (!crypto?.getRandomValues) return null;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const id = Array.from(bytes, (byte, i) =>
+    ([4, 6, 8, 10].includes(i) ? "-" : "") + byte.toString(16).padStart(2, "0")
+  ).join("");
+  readerStorage.setItem(key, id);
+  return id;
+}
+
 const demoChapters = [
   { id: "demo-1", chapter_number: 1, title: "The Quiet House", content: "The first chapter will appear here once you publish it from the author dashboard.\\n\\nThis is preview content only. Connect Supabase to publish your real chapters.", status: "published", published_at: new Date().toISOString() }
 ];
@@ -24,17 +58,17 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [fontSize, setFontSize] = useState(18);
-  const [readingTheme, setReadingTheme] = useState(() => localStorage.getItem("story-room-reading-theme-v1") || "dark");
+  const [readingTheme, setReadingTheme] = useState(() => readerStorage.getItem("story-room-reading-theme-v1") || "dark");
   const [bookmarkedIds, setBookmarkedIds] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("story-room-bookmarks-v1") || "[]"); }
+    try { return JSON.parse(readerStorage.getItem("story-room-bookmarks-v1") || "[]"); }
     catch { return []; }
   });
   const progressKey = "story-room-progress-v1";
   const [progressByChapter, setProgressByChapter] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("story-room-reading-progress-v1") || "{}"); }
+    try { return JSON.parse(readerStorage.getItem("story-room-reading-progress-v1") || "{}"); }
     catch { return {}; }
   });
-  const [lastRead, setLastRead] = useState(() => localStorage.getItem(progressKey) || "");
+  const [lastRead, setLastRead] = useState(() => readerStorage.getItem(progressKey) || "");
   const [draft, setDraft] = useState({ id: null, chapter_number: "", title: "", content: "", status: "draft" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -47,11 +81,7 @@ function App() {
   const [likesCount, setLikesCount] = useState(0);
   const [liked, setLiked] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState({});
-  const [visitorKey] = useState(() => {
-    let key = localStorage.getItem("story-room-visitor-v1");
-    if (!key) { key = crypto.randomUUID(); localStorage.setItem("story-room-visitor-v1", key); }
-    return key;
-  });
+  const [visitorKey] = useState(visitorId);
 
   const chapterId = route.startsWith("#/read/") ? route.slice(7) : null;
   const currentChapter = useMemo(() => chapters.find(c => String(c.id) === chapterId), [chapters, chapterId]);
@@ -128,6 +158,7 @@ function App() {
 
   async function toggleLike() {
     if (!supabase || !currentChapter) return;
+    if (!visitorKey) return setNotice("Likes are unavailable in this browser.");
     if (liked) { setNotice("You've already liked this chapter on this browser."); return; }
     const { error } = await supabase.from("chapter_likes").insert({ chapter_id: currentChapter.id, visitor_key: visitorKey });
     if (error) {
@@ -188,12 +219,12 @@ function App() {
   const sorted = [...chapters].filter(c => c.status === "published").sort((a,b) => a.chapter_number - b.chapter_number);
 
   function go(path) { window.location.hash = path; window.scrollTo(0,0); }
-  function markRead(id) { localStorage.setItem(progressKey, id); setLastRead(id); }
+  function markRead(id) { readerStorage.setItem(progressKey, id); setLastRead(id); }
   function saveReadingProgress(id, percent) {
     const value = Math.max(0, Math.min(100, Math.round(percent)));
     setProgressByChapter(current => {
       const next = { ...current, [id]: value };
-      localStorage.setItem("story-room-reading-progress-v1", JSON.stringify(next));
+      readerStorage.setItem("story-room-reading-progress-v1", JSON.stringify(next));
       return next;
     });
     markRead(id);
@@ -201,7 +232,7 @@ function App() {
   function toggleBookmark(id) {
     setBookmarkedIds(current => {
       const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
-      localStorage.setItem("story-room-bookmarks-v1", JSON.stringify(next));
+      readerStorage.setItem("story-room-bookmarks-v1", JSON.stringify(next));
       return next;
     });
   }
@@ -316,7 +347,7 @@ function App() {
 
     {isRead && <main className={readingTheme === "light" ? "reader-page theme-light" : "reader-page"}>
       {!currentChapter ? <div className="narrow page"><p className="muted">This chapter isn't available. It may not have been published yet.</p><button className="secondary" onClick={()=>go("/novel")}>Back to chapters</button></div> :
-      <><div className="reader-toolbar"><button className="back-link" onClick={()=>go("/novel")}><ArrowLeft size={15}/> Chapters</button><div className="reader-controls"><div className="font-controls"><span>A</span><button aria-label="Decrease text size" onClick={()=>setFontSize(Math.max(15,fontSize-1))}>−</button><button aria-label="Increase text size" onClick={()=>setFontSize(Math.min(25,fontSize+1))}>+</button></div><button className="theme-toggle" onClick={()=>setReadingTheme(current=>{const next=current==="dark"?"light":"dark";localStorage.setItem("story-room-reading-theme-v1",next);return next;})}>{readingTheme==="dark"?"Light page":"Dark page"}</button></div></div>
+      <><div className="reader-toolbar"><button className="back-link" onClick={()=>go("/novel")}><ArrowLeft size={15}/> Chapters</button><div className="reader-controls"><div className="font-controls"><span>A</span><button aria-label="Decrease text size" onClick={()=>setFontSize(Math.max(15,fontSize-1))}>−</button><button aria-label="Increase text size" onClick={()=>setFontSize(Math.min(25,fontSize+1))}>+</button></div><button className="theme-toggle" onClick={()=>setReadingTheme(current=>{const next=current==="dark"?"light":"dark";readerStorage.setItem("story-room-reading-theme-v1",next);return next;})}>{readingTheme==="dark"?"Light page":"Dark page"}</button></div></div>
       <article className="reading-column"><div className="eyebrow">CHAPTER {String(currentChapter.chapter_number).padStart(2,"0")}</div><h1>{currentChapter.title}</h1><button className={bookmarkedIds.includes(currentChapter.id) ? "bookmark-button saved" : "bookmark-button"} onClick={() => toggleBookmark(currentChapter.id)}><Bookmark size={16} fill={bookmarkedIds.includes(currentChapter.id) ? "currentColor" : "none"}/>{bookmarkedIds.includes(currentChapter.id) ? "Bookmarked" : "Bookmark this chapter"}</button><div className="reading-divider"></div><div className="prose" style={{fontSize:fontSize}}><ReactMarkdown>{currentChapter.content}</ReactMarkdown></div><div className="end-mark">✦</div><div className="reader-bottom"><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i-1]) {markRead(sorted[i-1].id);go("/read/"+sorted[i-1].id)} else go("/novel")}}><ArrowLeft size={16}/> Previous chapter</button><span>END OF CHAPTER</span><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i+1]) {markRead(sorted[i+1].id);go("/read/"+sorted[i+1].id)} else go("/novel")}}>Next chapter <ArrowRight size={16}/></button></div>
       <section className="reader-interactions">
         <div className="like-row"><div><div className="section-kicker">ENJOYED THIS CHAPTER?</div><p className="muted">Leave a little appreciation for the story.</p></div><button className={liked ? "like-button liked" : "like-button"} onClick={toggleLike}><span>♥</span> {liked ? "Liked" : "Like"} · {likesCount}</button></div>
