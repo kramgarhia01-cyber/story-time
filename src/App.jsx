@@ -56,6 +56,7 @@ function App() {
   const [chapters, setChapters] = useState([]);
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState("");
   const [fontSize, setFontSize] = useState(18);
   const [readingTheme, setReadingTheme] = useState(() => readerStorage.getItem("story-room-reading-theme-v1") || "dark");
@@ -103,10 +104,20 @@ function App() {
   async function loadChapters() {
     if (!supabase) return;
     setLoading(true);
-    const { data, error } = await supabase.from("chapters").select("*").eq("status", "published").order("chapter_number");
-    if (error) setNotice(error.message);
-    else setChapters(data || []);
-    setLoading(false);
+    setLoadFailed(false);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const { data, error } = await supabase.from("chapters").select("*")
+        .eq("status", "published").order("chapter_number").abortSignal(controller.signal);
+      if (error) throw error;
+      setChapters(data || []);
+    } catch {
+      setLoadFailed(true);
+    } finally {
+      window.clearTimeout(timer);
+      setLoading(false);
+    }
   }
 
   async function loadAdminChapters() {
@@ -218,7 +229,19 @@ function App() {
   }, [currentChapter?.id]);
   const sorted = [...chapters].filter(c => c.status === "published").sort((a,b) => a.chapter_number - b.chapter_number);
 
-  function go(path) { window.location.hash = path; window.scrollTo(0,0); }
+  const isNovel = route === "#/novel" || route === "#/novel#chapters";
+  function showChapterList() {
+    document.getElementById("chapters")?.scrollIntoView({ block: "start" });
+  }
+  useEffect(() => {
+    if (route === "#/novel#chapters") showChapterList();
+  }, [route]);
+
+  function go(path) {
+    if (path === "/novel#chapters" && route === "#" + path) return showChapterList();
+    window.location.hash = path;
+    window.scrollTo(0, 0);
+  }
   function markRead(id) { readerStorage.setItem(progressKey, id); setLastRead(id); }
   function saveReadingProgress(id, percent) {
     const value = Math.max(0, Math.min(100, Math.round(percent)));
@@ -283,6 +306,11 @@ function App() {
   const isLogin = route === "#/login";
   const isRead = route.startsWith("#/read/");
   const isConfigured = !!supabase;
+  const chapterStatus = loading ? <p role="status" className="muted">Loading chapters…</p>
+    : loadFailed ? <div role="alert">
+      <p>Couldn’t load chapters. Check your connection and try again.</p>
+      <button className="secondary" onClick={loadChapters}>Try again</button>
+    </div> : null;
 
   return <div className="app-shell">
     <header className="topbar">
@@ -327,26 +355,26 @@ function App() {
       </div>}
     </main>}
 
-    {!isLogin && !isAdmin && !isRead && route !== "#/novel" && route !== "#/bookmarks" && route !== "#/progress" && <main>
+    {!isLogin && !isAdmin && !isRead && !isNovel && route !== "#/bookmarks" && route !== "#/progress" && <main>
       <section className="hero">
         <div className="hero-copy"><div className="eyebrow">AN ORIGINAL STORY BY {AUTHOR_NAME.toUpperCase()}</div><h1>Some stories<br/><em>stay with you.</em></h1><p>{NOVEL_TAGLINE} Step into the world, meet its characters, and follow every new chapter.</p><div className="hero-actions"><button className="primary" onClick={()=>go("/novel")}>Explore the novel <ArrowRight size={17}/></button>{lastRead && <button className="secondary" onClick={()=>go("/read/"+lastRead)}>Continue reading <BookOpen size={16}/></button>}</div></div>
         <div className="hero-art"><div className="art-glow"></div><figure className="cover-figure"><img className="cover-image hero-cover-image" src="/cover.png" alt="The Weight of a Touch novel cover" width="1024" height="1536" /><figcaption className="cover-caption">{NOVEL_COVER_QUOTE}</figcaption></figure></div>
         <div className="hero-grain"></div>
       </section>
-      <section className="featured section-wrap"><div className="section-kicker">THE FEATURED NOVEL</div><div className="featured-row"><div><h2>{NOVEL_TITLE}</h2><p className="muted">{NOVEL_DESCRIPTION}</p><button className="text-link" onClick={()=>go("/novel")}>Discover the story <ChevronRight size={16}/></button></div><div className="feature-stat"><strong>{sorted.length}</strong><span>CHAPTERS PUBLISHED</span></div></div></section>
+      <section className="featured section-wrap"><div className="section-kicker">THE FEATURED NOVEL</div><div className="featured-row"><div><h2>{NOVEL_TITLE}</h2><p className="muted">{NOVEL_DESCRIPTION}</p><button className="text-link" onClick={()=>go("/novel")}>Discover the story <ChevronRight size={16}/></button></div><div className="feature-stat"><strong>{chapterStatus ? "—" : sorted.length}</strong><span>CHAPTERS PUBLISHED</span></div></div></section>
       <section className="latest section-wrap"><div className="section-head"><div><div className="section-kicker">THE READING LIST</div><h2>Latest chapters</h2></div><button className="text-link" onClick={()=>go("/novel#chapters")}>All chapters <ArrowRight size={16}/></button></div>
-        {loading ? <p className="muted">Loading chapters…</p> : sorted.length === 0 ? <p className="muted">The first chapter is coming soon.</p> : sorted.slice(-3).reverse().map(c=><ChapterRow key={c.id} chapter={c} onClick={()=>go("/read/"+c.id)}/>)}
+        {chapterStatus || (sorted.length === 0 ? <p className="muted">The first chapter is coming soon.</p> : sorted.slice(-3).reverse().map(c=><ChapterRow key={c.id} chapter={c} onClick={()=>go("/read/"+c.id)}/>))}
       </section>
     </main>}
 
-    {route === "#/progress" && <main className="page novel-page"><button className="back-link" onClick={() => go("/novel")}><ArrowLeft size={15}/> Back to novel</button><div className="section-kicker">YOUR READING JOURNEY</div><h1>Reading progress</h1><p className="muted">Your progress is saved privately in this browser. No account needed.</p><section className="chapter-list">{sorted.length ? sorted.map(c => { const percent = progressByChapter[c.id] || 0; return <div className="progress-row" key={c.id}><div className="progress-row-top"><div><strong>{String(c.chapter_number).padStart(2,"0")} · {c.title}</strong><small>{percent >= 100 ? "Completed" : percent > 0 ? "In progress" : "Not started"}</small></div><span>{percent}%</span></div><div className="progress-track"><div className="progress-fill" style={{width: percent + "%"}} /></div><button className="text-link" onClick={() => go("/read/"+c.id)}>{percent > 0 && percent < 100 ? "Continue chapter" : percent >= 100 ? "Read again" : "Start chapter"} <ArrowRight size={15}/></button></div>; }) : <p className="muted">Published chapters will appear here.</p>}</section></main>}
+    {route === "#/progress" && <main className="page novel-page"><button className="back-link" onClick={() => go("/novel")}><ArrowLeft size={15}/> Back to novel</button><div className="section-kicker">YOUR READING JOURNEY</div><h1>Reading progress</h1><p className="muted">Your progress is saved privately in this browser. No account needed.</p><section className="chapter-list">{chapterStatus || (sorted.length ? sorted.map(c => { const percent = progressByChapter[c.id] || 0; return <div className="progress-row" key={c.id}><div className="progress-row-top"><div><strong>{String(c.chapter_number).padStart(2,"0")} · {c.title}</strong><small>{percent >= 100 ? "Completed" : percent > 0 ? "In progress" : "Not started"}</small></div><span>{percent}%</span></div><div className="progress-track"><div className="progress-fill" style={{width: percent + "%"}} /></div><button className="text-link" onClick={() => go("/read/"+c.id)}>{percent > 0 && percent < 100 ? "Continue chapter" : percent >= 100 ? "Read again" : "Start chapter"} <ArrowRight size={15}/></button></div>; }) : <p className="muted">Published chapters will appear here.</p>)}</section></main>}
 
-    {route === "#/bookmarks" && <main className="page novel-page"><button className="back-link" onClick={() => go("/novel")}><ArrowLeft size={15}/> Back to novel</button><div className="section-kicker">YOUR READING LIST</div><h1>Bookmarked chapters</h1><p className="muted">Your saved chapters are kept on this browser. No account needed.</p><section className="chapter-list">{sorted.filter(c => bookmarkedIds.includes(c.id)).length ? sorted.filter(c => bookmarkedIds.includes(c.id)).map(c => <div className="bookmark-row" key={c.id}><ChapterRow chapter={c} onClick={() => go("/read/"+c.id)}/><button className="small-button" onClick={() => toggleBookmark(c.id)}>Remove</button></div>) : <p className="muted">You haven’t bookmarked any chapters yet. Open a chapter and tap the bookmark button to save it here.</p>}</section></main>}
+    {route === "#/bookmarks" && <main className="page novel-page"><button className="back-link" onClick={() => go("/novel")}><ArrowLeft size={15}/> Back to novel</button><div className="section-kicker">YOUR READING LIST</div><h1>Bookmarked chapters</h1><p className="muted">Your saved chapters are kept on this browser. No account needed.</p><section className="chapter-list">{chapterStatus || (sorted.filter(c => bookmarkedIds.includes(c.id)).length ? sorted.filter(c => bookmarkedIds.includes(c.id)).map(c => <div className="bookmark-row" key={c.id}><ChapterRow chapter={c} onClick={() => go("/read/"+c.id)}/><button className="small-button" onClick={() => toggleBookmark(c.id)}>Remove</button></div>) : <p className="muted">You haven’t bookmarked any chapters yet. Open a chapter and tap the bookmark button to save it here.</p>)}</section></main>}
 
-    {route === "#/novel" && <main className="page novel-page"><button className="back-link" onClick={()=>go("/")}><ArrowLeft size={15}/> Home</button><div className="novel-hero"><figure className="cover-figure"><img className="cover-image novel-cover-image" src="/cover.png" alt="The Weight of a Touch novel cover" width="1024" height="1536" /><figcaption className="cover-caption">{NOVEL_COVER_QUOTE}</figcaption></figure><div><div className="eyebrow">THE FEATURED NOVEL</div><h1>{NOVEL_TITLE}</h1><p className="muted">{NOVEL_DESCRIPTION}</p><div className="meta-line">{sorted.length} chapters <span>•</span> Ongoing <span>•</span> Read free</div><button className="primary" onClick={()=>sorted[0] && go("/read/"+sorted[0].id)}>Start reading <BookOpen size={16}/></button></div></div><section id="chapters" className="chapter-list"><div className="section-head"><div><div className="section-kicker">FOLLOW THE STORY</div><h2>Chapters</h2></div><span className="muted">{sorted.length} published</span></div>{sorted.length ? sorted.map(c=><ChapterRow key={c.id} chapter={c} onClick={()=>go("/read/"+c.id)}/>) : <p className="muted">No chapters have been published yet.</p>}</section></main>}
+    {isNovel && <main className="page novel-page"><button className="back-link" onClick={()=>go("/")}><ArrowLeft size={15}/> Home</button><div className="novel-hero"><figure className="cover-figure"><img className="cover-image novel-cover-image" src="/cover.png" alt="The Weight of a Touch novel cover" width="1024" height="1536" /><figcaption className="cover-caption">{NOVEL_COVER_QUOTE}</figcaption></figure><div><div className="eyebrow">THE FEATURED NOVEL</div><h1>{NOVEL_TITLE}</h1><p className="muted">{NOVEL_DESCRIPTION}</p><div className="meta-line">{!chapterStatus && <>{sorted.length} chapters <span>•</span> </>}Ongoing <span>•</span> Read free</div><button className="primary" disabled={!!chapterStatus || !sorted.length} onClick={()=>sorted[0] && go("/read/"+sorted[0].id)}>Start reading <BookOpen size={16}/></button></div></div><section id="chapters" className="chapter-list"><div className="section-head"><div><div className="section-kicker">FOLLOW THE STORY</div><h2>Chapters</h2></div><span className="muted">{!chapterStatus && sorted.length + " published"}</span></div>{chapterStatus || (sorted.length ? sorted.map(c=><ChapterRow key={c.id} chapter={c} onClick={()=>go("/read/"+c.id)}/>) : <p className="muted">No chapters have been published yet.</p>)}</section></main>}
 
     {isRead && <main className={readingTheme === "light" ? "reader-page theme-light" : "reader-page"}>
-      {!currentChapter ? <div className="narrow page"><p className="muted">This chapter isn't available. It may not have been published yet.</p><button className="secondary" onClick={()=>go("/novel")}>Back to chapters</button></div> :
+      {chapterStatus ? <div className="narrow page">{chapterStatus}</div> : !currentChapter ? <div className="narrow page"><p className="muted">This chapter isn't available. It may not have been published yet.</p><button className="secondary" onClick={()=>go("/novel")}>Back to chapters</button></div> :
       <><div className="reader-toolbar"><button className="back-link" onClick={()=>go("/novel")}><ArrowLeft size={15}/> Chapters</button><div className="reader-controls"><div className="font-controls"><span>A</span><button aria-label="Decrease text size" onClick={()=>setFontSize(Math.max(15,fontSize-1))}>−</button><button aria-label="Increase text size" onClick={()=>setFontSize(Math.min(25,fontSize+1))}>+</button></div><button className="theme-toggle" onClick={()=>setReadingTheme(current=>{const next=current==="dark"?"light":"dark";readerStorage.setItem("story-room-reading-theme-v1",next);return next;})}>{readingTheme==="dark"?"Light page":"Dark page"}</button></div></div>
       <article className="reading-column"><div className="eyebrow">CHAPTER {String(currentChapter.chapter_number).padStart(2,"0")}</div><h1>{currentChapter.title}</h1><button className={bookmarkedIds.includes(currentChapter.id) ? "bookmark-button saved" : "bookmark-button"} onClick={() => toggleBookmark(currentChapter.id)}><Bookmark size={16} fill={bookmarkedIds.includes(currentChapter.id) ? "currentColor" : "none"}/>{bookmarkedIds.includes(currentChapter.id) ? "Bookmarked" : "Bookmark this chapter"}</button><div className="reading-divider"></div><div className="prose" style={{fontSize:fontSize}}><ReactMarkdown>{currentChapter.content}</ReactMarkdown></div><div className="end-mark">✦</div><div className="reader-bottom"><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i-1]) {markRead(sorted[i-1].id);go("/read/"+sorted[i-1].id)} else go("/novel")}}><ArrowLeft size={16}/> Previous chapter</button><span>END OF CHAPTER</span><button className="text-link" onClick={()=>{const i=sorted.findIndex(c=>String(c.id)===String(currentChapter.id)); if(sorted[i+1]) {markRead(sorted[i+1].id);go("/read/"+sorted[i+1].id)} else go("/novel")}}>Next chapter <ArrowRight size={16}/></button></div>
       <section className="reader-interactions">
