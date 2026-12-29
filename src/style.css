@@ -100,3 +100,27 @@
 .hero-art{height:auto;min-height:400px}
 .novel-hero>.cover-figure{justify-self:center}
 @media(max-width:760px){.hero-art{height:auto;min-height:310px}.novel-hero{grid-template-columns:1fr}.cover-caption{max-width:240px}}
+
+
+/* Keep navigation and reader controls within narrow embedded browsers. */
+@media (max-width: 800px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    height: auto;
+    padding: 0 14px;
+  }
+  .topbar .brand { justify-self: start; }
+  .topbar .admin-link { grid-area: 1 / 2; min-height: 40px; min-width: 36px; justify-content: center; }
+  .topbar nav {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .topbar nav button { padding: 0; min-height: 40px; font-size: 12px; }
+}
+@media (max-width: 420px) {
+  .topbar nav button { font-size: 11px; }
+  .reader-toolbar { padding: 16px 14px; gap: 12px; flex-wrap: wrap; }
+}
+#chapters { scroll-margin-top: 90px; }
